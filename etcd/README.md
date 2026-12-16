@@ -59,7 +59,7 @@ func main() {
 |------|------|--------|------|
 | end_points | string | - | etcd地址，多个用逗号分隔 |
 | prefix | string | "cherry" | etcd key命名空间前缀 |
-| ttl | int | 5 | 租约时间（秒） |
+| ttl | int | 3 | 租约时间（秒） |
 | dial_timeout_second | int | 3 | 连接超时时间（秒） |
 | op_timeout | int | 5 | etcd操作超时时间（秒），Grant/Put/Get等操作的超时 |
 | retry_wait | int | 3 | 重试等待时间（秒），etcd不可用时重试间隔 |

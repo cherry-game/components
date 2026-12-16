@@ -38,7 +38,7 @@ type (
 	Component struct {
 		cdiscovery.ComponentDefault
 		etcdConfig
-		updateMu sync.Mutex    // 串行化本地成员更新与注册写入
+		updateMu sync.Mutex    // 串行化本地成员同步到 etcd 与注册写入
 		started  atomic.Bool   // runLoop 是否已由 OnRunning 启动
 		stopped  chan struct{} // runLoop 退出时关闭，OnStop 通过它等待清理完成
 	}
@@ -97,26 +97,24 @@ func (p *Component) Init() {
 	p.stopped = make(chan struct{})
 }
 
-// UpdateSetting 更新单个 setting 并同步到 etcd。
-// 成员对象不可变：先克隆当前版本，修改副本后原子替换。
+// UpdateSetting 更新单个 setting：复用 ComponentDefault 更新本地成员并通知本地
+// listener，然后在有活跃 lease 时同步到 etcd。
 func (p *Component) UpdateSetting(key, value string) {
-	p.updateThisMember(func(member *cproto.Member) {
-		member.UpdateSetting(key, value)
-	})
+	p.ComponentDefault.UpdateSetting(key, value)
+	p.syncSelfMember()
 }
 
-// UpdateSettings 批量更新 settings 并同步到 etcd。
-// 成员对象不可变：先克隆当前版本，修改副本后原子替换。
+// UpdateSettings 批量更新 settings：复用 ComponentDefault 更新本地成员并通知本地
+// listener，然后在有活跃 lease 时同步到 etcd。
 func (p *Component) UpdateSettings(setting map[string]string) {
-	p.updateThisMember(func(member *cproto.Member) {
-		member.UpdateSettings(setting)
-	})
+	p.ComponentDefault.UpdateSettings(setting)
+	p.syncSelfMember()
 }
 
-// updateThisMember 在 updateMu 内克隆本地成员、应用修改并替换。
+// syncSelfMember 将最新的本地 self member 写入 etcd。
 // 仅当存在活跃 lease 时才写入 etcd；无 session 时只保留本地副本，等下一次
 // registerSelf 用最新成员统一写入，避免产生不带 lease、永不自动过期的 key。
-func (p *Component) updateThisMember(apply func(*cproto.Member)) {
+func (p *Component) syncSelfMember() {
 	p.updateMu.Lock()
 	defer p.updateMu.Unlock()
 
@@ -125,22 +123,17 @@ func (p *Component) updateThisMember(apply func(*cproto.Member)) {
 		return
 	}
 
-	updated, found := p.GetCloneMember(app.NodeID())
+	member, found := p.GetProtoMember(app.NodeID())
 	if !found {
 		return
 	}
-
-	apply(updated)
-	// 本地成员表为唯一来源；ReplaceMember 不触发 update listener
-	// （由传输层的广播/监听驱动）。
-	p.ComponentDefault.ReplaceMember(updated)
 
 	leaseID := p.leaseID.Load()
 	if leaseID == 0 {
 		return
 	}
 
-	if err := p.putMember(updated, clientv3.LeaseID(leaseID)); err != nil {
+	if err := p.putMember(member, clientv3.LeaseID(leaseID)); err != nil {
 		clog.Warnf("[etcd] update member failed: %v", err)
 	}
 }
@@ -297,9 +290,7 @@ func (p *Component) establishSession() (clientv3.WatchChan, <-chan *clientv3.Lea
 		return nil, nil, fmt.Errorf("get existing members: %w", err)
 	}
 
-	for _, ev := range resp.Kvs {
-		p.addMember(ev.Value)
-	}
+	p.reconcileMembers(resp.Kvs)
 
 	// 从成员快照的下一个 revision 开始 watch，覆盖 Get 与 Watch 之间发生的变更，
 	// 避免这个窗口内注册/更新的节点在本会话中丢失。
@@ -391,12 +382,10 @@ func (p *Component) putMember(member *cproto.Member, leaseID clientv3.LeaseID) e
 	return err
 }
 
-// addMember 将 watch 到的节点数据反序列化后加入本地成员表。
+// applyMember 将反序列化后的成员写入本地成员表，忽略 self。
 // 已存在则更新（用于 settings 变更场景），不存在则添加。
-func (p *Component) addMember(data []byte) {
-	member := &cproto.Member{}
-	err := jsoniter.Unmarshal(data, member)
-	if err != nil {
+func (p *Component) applyMember(member *cproto.Member) {
+	if member == nil || member.NodeID == "" {
 		return
 	}
 
@@ -406,6 +395,44 @@ func (p *Component) addMember(data []byte) {
 
 	if !p.UpdateMember(member) {
 		p.AddMember(member)
+	}
+}
+
+// addMember 将 watch 到的节点数据反序列化后加入本地成员表。
+func (p *Component) addMember(data []byte) {
+	member := &cproto.Member{}
+	if err := jsoniter.Unmarshal(data, member); err != nil {
+		return
+	}
+
+	p.applyMember(member)
+}
+
+// reconcileMembers 用 etcd 快照校准本地成员表：快照中的成员新增/更新，
+// 本地存在但快照中已不存在的非 self 成员移除（覆盖重连期间丢失的 DELETE 事件）。
+func (p *Component) reconcileMembers(kvs []*mvccpb.KeyValue) {
+	snapshot := make(map[string]struct{}, len(kvs))
+	for _, kv := range kvs {
+		member := &cproto.Member{}
+		if err := jsoniter.Unmarshal(kv.Value, member); err != nil {
+			continue
+		}
+		if member.NodeID == "" {
+			continue
+		}
+
+		snapshot[member.NodeID] = struct{}{}
+		p.applyMember(member)
+	}
+
+	selfNodeID := p.App().NodeID()
+	for nodeID := range p.Map() {
+		if nodeID == selfNodeID {
+			continue
+		}
+		if _, found := snapshot[nodeID]; !found {
+			p.RemoveMember(nodeID)
+		}
 	}
 }
 
