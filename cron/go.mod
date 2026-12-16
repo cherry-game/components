@@ -5,7 +5,7 @@ go 1.24.0
 toolchain go1.24.2
 
 require (
-	github.com/cherry-game/cherry v1.5.0
+	github.com/cherry-game/cherry v1.7.3
 	github.com/robfig/cron/v3 v3.0.1
 )
 
