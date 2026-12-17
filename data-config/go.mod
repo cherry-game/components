@@ -5,7 +5,7 @@ go 1.24.0
 toolchain go1.24.2
 
 require (
-	github.com/cherry-game/cherry v1.7.3
+	github.com/cherry-game/cherry v1.8.0
 	github.com/go-redis/redis/v8 v8.11.5
 	github.com/json-iterator/go v1.1.12
 	github.com/radovskyb/watcher v1.0.7
