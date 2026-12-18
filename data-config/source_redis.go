@@ -11,12 +11,12 @@ import (
 )
 
 type (
-	// SourceRedis redis方式获取数据配置
+	// SourceRedis loads data config from Redis.
 	//
-	// 从profile-x.json中获取data_config的属性配置，
-	// 如果"data_source"的值为"redis"，则启用redis方式读取数据配置.
-	// 通过redis的订阅机制来触发哪个配置有变更，则进行重新加载处理.
-	// 程序启动后，会订阅“subscribeKey”，当有变更时，则执行加载.
+	// Reads data_config properties from profile-x.json; when "data_source" is
+	// "redis", Redis is used to read data config files. A Redis subscription
+	// notifies which config changed and triggers a reload. After startup it
+	// subscribes to "subscribeKey" and loads on change.
 	SourceRedis struct {
 		redisConfig
 		changeFn ConfigChangeFn
@@ -25,11 +25,11 @@ type (
 	}
 
 	redisConfig struct {
-		Address      string `json:"address"`       // redis地址
-		Password     string `json:"password"`      // 密码
+		Address      string `json:"address"`       // redis address
+		Password     string `json:"password"`      // password
 		DB           int    `json:"db"`            // db index
-		PrefixKey    string `json:"prefix_key"`    // 前缀
-		SubscribeKey string `json:"subscribe_key"` // 订阅key
+		PrefixKey    string `json:"prefix_key"`    // key prefix
+		SubscribeKey string `json:"subscribe_key"` // subscribe key
 	}
 )
 
@@ -38,7 +38,7 @@ func (r *SourceRedis) Name() string {
 }
 
 func (r *SourceRedis) Init(_ IDataConfig) {
-	//read data_config->file node
+	// Read data_config->file node
 	dataConfig := cprofile.GetConfig("data_config").GetConfig(r.Name())
 	if dataConfig.Unmarshal(&r.redisConfig) != nil {
 		clog.Warnf("[data_config]->[%s] node in `%s` file not found.", r.Name(), cprofile.Name())
@@ -103,7 +103,7 @@ func (r *SourceRedis) newSubscribe() {
 
 func (r *SourceRedis) ReadBytes(configName string) ([]byte, error) {
 	if configName == "" {
-		return nil, cerr.Error("configName is empty.")
+		return nil, cerr.Errorf("configName is empty. [prefixKey = %s]", r.PrefixKey)
 	}
 
 	key := fmt.Sprintf("%s:%s", r.PrefixKey, configName)
