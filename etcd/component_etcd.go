@@ -89,7 +89,6 @@ func (p *Component) Init() {
 	p.ComponentDefault.AddMember(&cproto.Member{
 		NodeID:   p.App().NodeID(),
 		NodeType: p.App().NodeType(),
-		Address:  p.App().RpcAddress(),
 		Settings: make(map[string]string),
 	})
 
@@ -352,7 +351,6 @@ func cloneMember(member *cproto.Member) *cproto.Member {
 	clone := &cproto.Member{
 		NodeID:           member.NodeID,
 		NodeType:         member.NodeType,
-		Address:          member.Address,
 		HeartbeatTimeout: member.HeartbeatTimeout,
 		Settings:         make(map[string]string, len(member.Settings)),
 	}

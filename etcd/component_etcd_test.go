@@ -94,7 +94,7 @@ func TestReconcileMembersRemovesStale(t *testing.T) {
 		Settings: map[string]string{},
 	})
 	p.ComponentDefault.AddMember(&cproto.Member{NodeID: "stale-1", NodeType: "game"})
-	p.ComponentDefault.AddMember(&cproto.Member{NodeID: "keep-1", NodeType: "game", Address: "old"})
+	p.ComponentDefault.AddMember(&cproto.Member{NodeID: "keep-1", NodeType: "game", Settings: map[string]string{"state": "old"}})
 
 	makeKV := func(member *cproto.Member) *mvccpb.KeyValue {
 		data, err := jsoniter.Marshal(cloneMember(member))
@@ -109,14 +109,14 @@ func TestReconcileMembersRemovesStale(t *testing.T) {
 
 	p.reconcileMembers([]*mvccpb.KeyValue{
 		makeKV(&cproto.Member{NodeID: "node-1", NodeType: "game", Settings: map[string]string{}}),
-		makeKV(&cproto.Member{NodeID: "keep-1", NodeType: "game", Address: "new"}),
+		makeKV(&cproto.Member{NodeID: "keep-1", NodeType: "game", Settings: map[string]string{"state": "new"}}),
 		makeKV(&cproto.Member{NodeID: "new-1", NodeType: "gate"}),
 	})
 
 	if _, ok := p.GetMember("stale-1"); ok {
 		t.Fatal("stale member not in snapshot should be removed")
 	}
-	if member, ok := p.GetMember("keep-1"); !ok || member.GetAddress() != "new" {
+	if member, ok := p.GetMember("keep-1"); !ok || member.GetSettings()["state"] != "new" {
 		t.Fatal("snapshot member should be updated")
 	}
 	if _, ok := p.GetMember("new-1"); !ok {
