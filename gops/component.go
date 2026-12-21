@@ -8,7 +8,7 @@ import (
 
 // Component gops 监听进程数据
 type Component struct {
-	cherryFacade.Component
+	cherryFacade.ComponentBase
 	options agent.Options
 }
 

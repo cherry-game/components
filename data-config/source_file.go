@@ -13,7 +13,7 @@ import (
 )
 
 type (
-	// SourceFile 本地读取数据配置文件
+	// SourceFile reads data config files from local disk.
 	SourceFile struct {
 		fileConfig
 		watcher     *watcher.Watcher
@@ -22,9 +22,9 @@ type (
 	}
 
 	fileConfig struct {
-		FilePath   string `json:"file_path"`   // 配置文件路径
-		ExtName    string `json:"ext_name"`    // 文件扩展名
-		ReloadTime int64  `json:"reload_time"` // 定时重载扫描(毫秒)
+		FilePath   string `json:"file_path"`   // config file path
+		ExtName    string `json:"ext_name"`    // file extension
+		ReloadTime int64  `json:"reload_time"` // periodic reload interval (ms)
 	}
 )
 
@@ -67,7 +67,7 @@ func (f *SourceFile) Init(_ IDataConfig) {
 
 func (f *SourceFile) ReadBytes(configName string) ([]byte, error) {
 	if configName == "" {
-		return nil, cerr.Error("Config name is empty.")
+		return nil, cerr.Errorf("Config name is empty. [monitorPath = %s]", f.monitorPath)
 	}
 
 	fullPath, err := cfile.JoinPath(f.monitorPath, configName+f.ExtName)
@@ -143,7 +143,7 @@ func (f *SourceFile) Stop() {
 }
 
 func (f *SourceFile) unmarshalFileConfig() error {
-	//read data_config->file node
+	// Read data_config->file node
 	dataConfig := cprofile.GetConfig("data_config").GetConfig(f.Name())
 
 	err := dataConfig.Unmarshal(&f.fileConfig)

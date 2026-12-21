@@ -15,7 +15,7 @@ const (
 
 type Component struct {
 	sync.RWMutex
-	cfacade.Component
+	cfacade.ComponentBase
 	dataSource IDataSource
 	parser     IDataParser
 	configs    []IConfig

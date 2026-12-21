@@ -1,11 +1,9 @@
 module github.com/cherry-game/components/etcd
 
-go 1.24.0
-
-toolchain go1.24.2
+go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.5.0
+	github.com/cherry-game/cherry v1.8.0
 	github.com/json-iterator/go v1.1.12
 	go.etcd.io/etcd/api/v3 v3.5.9
 	go.etcd.io/etcd/client/v3 v3.5.9

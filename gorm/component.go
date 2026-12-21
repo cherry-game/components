@@ -19,7 +19,7 @@ const (
 
 type (
 	Component struct {
-		cfacade.Component
+		cfacade.ComponentBase
 		// key:groupID,value:{key:id,value:*gorm.Db}
 		ormMap map[string]map[string]*gorm.DB
 	}

@@ -1,11 +1,9 @@
 module github.com/cherry-game/components/mongo
 
-go 1.24.0
-
-toolchain go1.24.2
+go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.5.0
+	github.com/cherry-game/cherry v1.8.0
 	go.mongodb.org/mongo-driver/v2 v2.2.0
 )
 

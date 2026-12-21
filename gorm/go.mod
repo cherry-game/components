@@ -1,11 +1,9 @@
 module github.com/cherry-game/components/gorm
 
-go 1.24.0
-
-toolchain go1.24.2
+go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.5.0
+	github.com/cherry-game/cherry v1.8.0
 	gorm.io/driver/mysql v1.5.2
 	gorm.io/gorm v1.25.5
 )
