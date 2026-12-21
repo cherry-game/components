@@ -11,7 +11,7 @@ const (
 )
 
 type Component struct {
-	cfacade.Component
+	cfacade.ComponentBase
 }
 
 // Name unique components name
@@ -29,7 +29,7 @@ func (p *Component) OnStop() {
 	clog.Infof("cron component is stopped.")
 }
 
-func New(opts ...cron.Option) cfacade.IComponent {
+func New(opts ...cron.Option) cfacade.IComponentHandler {
 	if len(opts) > 0 {
 		Init(opts...)
 	}

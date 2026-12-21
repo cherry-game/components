@@ -13,7 +13,7 @@ const (
 type (
 	// Component wrapper gin
 	Component struct {
-		cfacade.Component
+		cfacade.ComponentBase
 		*HttpServer
 		name string
 	}

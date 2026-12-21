@@ -21,7 +21,7 @@ func (etcdTestApp) NodeID() string { return "node-1" }
 // and that self comes solely from the local member table.
 func TestUpdateSettingWithoutLease(t *testing.T) {
 	p := &Component{}
-	p.Set(etcdTestApp{})
+	p.SetApp(etcdTestApp{})
 	p.ComponentDefault.AddMember(&cproto.Member{
 		NodeID:   "node-1",
 		NodeType: "game",
@@ -53,7 +53,7 @@ func TestUpdateSettingWithoutLease(t *testing.T) {
 // the local OnUpdateMember listeners (previously ReplaceMember did not notify and self PUT was ignored).
 func TestUpdateSettingNotifiesLocalListener(t *testing.T) {
 	p := &Component{}
-	p.Set(etcdTestApp{})
+	p.SetApp(etcdTestApp{})
 	p.ComponentDefault.AddMember(&cproto.Member{
 		NodeID:   "node-1",
 		NodeType: "game",
@@ -86,7 +86,7 @@ func TestUpdateSettingNotifiesLocalListener(t *testing.T) {
 // snapshot removes non-self members missing from the snapshot and updates/adds snapshot members.
 func TestReconcileMembersRemovesStale(t *testing.T) {
 	p := &Component{}
-	p.Set(etcdTestApp{})
+	p.SetApp(etcdTestApp{})
 	p.ComponentDefault.AddMember(&cproto.Member{
 		NodeID:   "node-1",
 		NodeType: "game",

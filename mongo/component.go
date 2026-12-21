@@ -20,7 +20,7 @@ const (
 
 type (
 	Component struct {
-		cfacade.Component
+		cfacade.ComponentBase
 		dbMap map[string]map[string]*mongo.Database
 	}
 
