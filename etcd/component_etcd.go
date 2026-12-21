@@ -1,6 +1,6 @@
-// cherryETCD 基于 etcd 的分布式节点发现组件。
-// 通过 etcd lease 机制注册节点，利用 watch 感知集群成员变更。
-// 断线后自动重连，重连期间保留本地 settings 数据。
+// cherryETCD is an etcd-based distributed node discovery component.
+// Nodes register through etcd leases and watch detects cluster membership changes.
+// After disconnection it reconnects automatically and keeps local settings data during reconnect.
 package cherryETCD
 
 import (
@@ -28,33 +28,33 @@ var (
 )
 
 const (
-	defaultOpTimeout   = 5 // 秒
-	defaultRetryWait   = 3 // 秒
-	defaultDialTimeout = 1 // 秒
+	defaultOpTimeout   = 5 // seconds
+	defaultRetryWait   = 3 // seconds
+	defaultDialTimeout = 1 // seconds
 )
 
-// Component etcd 节点发现组件
+// Component is an etcd node discovery component.
 type (
 	Component struct {
 		cdiscovery.ComponentDefault
 		etcdConfig
-		updateMu sync.Mutex    // 串行化本地成员同步到 etcd 与注册写入
-		started  atomic.Bool   // runLoop 是否已由 OnRunning 启动
-		stopped  chan struct{} // runLoop 退出时关闭，OnStop 通过它等待清理完成
+		updateMu sync.Mutex    // serializes local member sync to etcd and registration writes
+		started  atomic.Bool   // whether runLoop has been started by OnRunning
+		stopped  chan struct{} // closed when runLoop exits; OnStop waits on it for cleanup to finish
 	}
 
 	etcdConfig struct {
-		prefix        string             // etcd namespace 前缀
-		config        clientv3.Config    // etcd 客户端配置
-		ttl           int64              // lease TTL（秒）
-		opTimeout     time.Duration      // 操作超时
-		retryWait     time.Duration      // 断线重试间隔
-		cli           *clientv3.Client   // etcd 客户端（初始化时构建，生命周期内不复建）
-		ctx           context.Context    // OnStop 停服信号上下文
-		cancel        context.CancelFunc // context cancel
-		sessionCtx    context.Context    // 单次 etcd session 的生命周期上下文
-		sessionCancel context.CancelFunc // session cancel
-		leaseID       atomic.Int64       // 当前活跃的 lease，session 建立后赋值，断开后清零
+		prefix        string             // etcd namespace prefix
+		config        clientv3.Config    // etcd client config
+		ttl           int64              // lease TTL in seconds
+		opTimeout     time.Duration      // operation timeout
+		retryWait     time.Duration      // reconnect retry interval
+		cli           *clientv3.Client   // etcd client (built once at init and reused for the component lifetime)
+		ctx           context.Context    // shutdown signal context canceled by OnStop
+		cancel        context.CancelFunc // cancel function for ctx
+		sessionCtx    context.Context    // lifecycle context of a single etcd session
+		sessionCancel context.CancelFunc // cancel function for sessionCtx
+		leaseID       atomic.Int64       // currently active lease; set after session is established, cleared on disconnect
 	}
 )
 
@@ -69,9 +69,9 @@ func (n *Component) Mode() string {
 	return "etcd"
 }
 
-// Load 初始化组件：加载配置 → 构建 etcd 客户端。
-// etcd 客户端仅在此时构建一次，后续断线重连复用同一连接。
-// runLoop 由 OnRunning 启动，确保应用完全启动后再注册节点。
+// Init initializes the component: load config -> build the etcd client.
+// The etcd client is built only once here and reused across reconnects.
+// runLoop is started by OnRunning so the node registers only after the app is fully started.
 func (p *Component) Init() {
 	clusterConfig := cprofile.GetConfig("cluster").GetConfig(p.Mode())
 	if clusterConfig.LastError() != nil {
@@ -85,7 +85,7 @@ func (p *Component) Init() {
 		return
 	}
 
-	// 本地成员表是 self 的唯一来源（与 file/nats 模式一致）。
+	// The local member table is the single source of truth for self (consistent with file/nats modes).
 	p.ComponentDefault.AddMember(&cproto.Member{
 		NodeID:   p.App().NodeID(),
 		NodeType: p.App().NodeType(),
@@ -96,23 +96,24 @@ func (p *Component) Init() {
 	p.stopped = make(chan struct{})
 }
 
-// UpdateSetting 更新单个 setting：复用 ComponentDefault 更新本地成员并通知本地
-// listener，然后在有活跃 lease 时同步到 etcd。
+// UpdateSetting updates a single setting: uses ComponentDefault to update the local member and
+// notify local listeners, then syncs to etcd when an active lease exists.
 func (p *Component) UpdateSetting(key, value string) {
 	p.ComponentDefault.UpdateSetting(key, value)
 	p.syncSelfMember()
 }
 
-// UpdateSettings 批量更新 settings：复用 ComponentDefault 更新本地成员并通知本地
-// listener，然后在有活跃 lease 时同步到 etcd。
+// UpdateSettings updates settings in batch: uses ComponentDefault to update the local member and
+// notify local listeners, then syncs to etcd when an active lease exists.
 func (p *Component) UpdateSettings(setting map[string]string) {
 	p.ComponentDefault.UpdateSettings(setting)
 	p.syncSelfMember()
 }
 
-// syncSelfMember 将最新的本地 self member 写入 etcd。
-// 仅当存在活跃 lease 时才写入 etcd；无 session 时只保留本地副本，等下一次
-// registerSelf 用最新成员统一写入，避免产生不带 lease、永不自动过期的 key。
+// syncSelfMember writes the latest local self member to etcd.
+// It writes to etcd only when an active lease exists; without a session it keeps only the local
+// copy and waits for the next registerSelf to write the latest member, avoiding keys without a
+// lease that never expire.
 func (p *Component) syncSelfMember() {
 	p.updateMu.Lock()
 	defer p.updateMu.Unlock()
@@ -137,8 +138,8 @@ func (p *Component) syncSelfMember() {
 	}
 }
 
-// OnRunning 在应用进入 running 状态后启动 runLoop。
-// runLoop 自身负责建连、注册、watch 与断线重连。
+// OnRunning starts runLoop after the application enters the running state.
+// runLoop itself handles connecting, registering, watching and reconnecting.
 func (p *Component) OnRunning() {
 	if p.started.Swap(true) {
 		return
@@ -147,7 +148,7 @@ func (p *Component) OnRunning() {
 	go p.runLoop()
 }
 
-// OnStop 发送停服信号，等待 runLoop 完成清理
+// OnStop sends the shutdown signal and waits for runLoop to finish cleanup.
 func (p *Component) OnStop() {
 	if p.cancel != nil {
 		p.cancel()
@@ -158,11 +159,11 @@ func (p *Component) OnStop() {
 	}
 }
 
-// runLoop 连接维护主循环，通过 select 统一管理所有事件：
-//   - ctx.Done     → 退出
-//   - ticker.C     → 定时检查并触发 session 建立/重连
-//   - watchChan    → 处理集群成员 PUT/DELETE 事件
-//   - keepAliveCh  → keepalive 心跳断开，置空 watchChan 等待重连
+// runLoop is the connection maintenance loop that handles all events through one select:
+//   - ctx.Done     -> exit
+//   - ticker.C     -> periodic check that establishes/reconnects the session
+//   - watchChan    -> process cluster member PUT/DELETE events
+//   - keepAliveCh  -> keepalive heartbeat closed; clear watchChan and wait for reconnect
 func (p *Component) runLoop() {
 	defer close(p.stopped)
 	defer p.cleanup()
@@ -178,10 +179,10 @@ func (p *Component) runLoop() {
 
 	for {
 		select {
-		// 停服信号
+		// shutdown signal
 		case <-p.ctx.Done():
 			return
-		case <-ticker.C: // 定时巡检：无 session 则建立
+		case <-ticker.C: // periodic check: establish a session if none exists
 			if watchChan == nil {
 				if p.sessionCtx != nil {
 					p.closeSession()
@@ -192,7 +193,7 @@ func (p *Component) runLoop() {
 					clog.Warnf("[etcd] establish session failed: %v", err)
 				}
 			}
-		case rsp, ok := <-watchChan: // watch 事件：channel 关闭/出错则标记断开，正常事件处理 PUT/DELETE
+		case rsp, ok := <-watchChan: // watch events: closed/errored channel marks the session broken; normal events handle PUT/DELETE
 			if !ok {
 				clog.Warn("[etcd] watch closed, cancel session")
 				p.sessionCancel()
@@ -216,14 +217,14 @@ func (p *Component) runLoop() {
 				}
 			}
 
-		// keepalive 心跳断开，标记 session 断开等待重连
+		// keepalive heartbeat closed; mark the session broken and wait for reconnect
 		case _, ok := <-keepAliveCh:
 			if !ok {
 				clog.Warn("[etcd] keepalive closed, cancel session")
 				p.sessionCancel()
 				watchChan = nil
-				// keepAliveCh 本身已关闭，必须置空，否则 select 会持续命中已关闭
-				// 的 channel 形成忙等，直到下一次 ticker 重建会话。
+				// keepAliveCh is already closed and must be set to nil, otherwise select keeps
+				// hitting the closed channel and busy-loops until the next ticker rebuilds the session.
 				keepAliveCh = nil
 				continue
 			}
@@ -231,8 +232,8 @@ func (p *Component) runLoop() {
 	}
 }
 
-// cleanup 进程退出清理：① 主动删除 etcd key → ② 取消 session → ③ 关闭客户端。
-// Delete 在 sessionCancel 之前执行，确保 lease 存活期间 key 被即时移除。
+// cleanup runs on process exit: 1) delete the etcd key -> 2) cancel the session -> 3) close the client.
+// Delete runs before sessionCancel so the key is removed immediately while the lease is alive.
 func (p *Component) cleanup() {
 	if p.cli != nil {
 		key := fmt.Sprintf(registerKeyFormat, p.App().NodeID())
@@ -248,7 +249,7 @@ func (p *Component) cleanup() {
 	}
 }
 
-// newClient 创建 etcd 客户端并挂载 namespace 前缀
+// newClient creates the etcd client and applies the namespace prefix.
 func (p *Component) newClient() error {
 	cli, err := clientv3.New(p.config)
 	if err != nil {
@@ -261,7 +262,7 @@ func (p *Component) newClient() error {
 	return nil
 }
 
-// establishSession 建立一次 etcd session：申请 lease → 注册节点 → 拉取已有成员 → 返回 watchChan 和 keepAliveCh
+// establishSession creates an etcd session: grant lease -> register node -> fetch existing members -> return watchChan and keepAliveCh.
 func (p *Component) establishSession() (clientv3.WatchChan, <-chan *clientv3.LeaseKeepAliveResponse, error) {
 	p.sessionCtx, p.sessionCancel = context.WithCancel(context.Background())
 
@@ -278,8 +279,9 @@ func (p *Component) establishSession() (clientv3.WatchChan, <-chan *clientv3.Lea
 
 	clog.Infof("[etcd] session established! [endpoints = %v, leaseID = %d]", p.config.Endpoints, leaseID)
 
-	// 拉取 etcd 中已有成员列表（挂 p.ctx，停服时可及时中断）。
-	// 失败则视为会话建立失败：否则 Watch 只能看到后续事件，本次会话会缺少已有成员。
+	// Fetch existing members from etcd (using p.ctx so shutdown can interrupt it promptly).
+	// A failure fails the whole session: otherwise Watch would only see later events and this
+	// session would miss existing members.
 	ctx, cancel := context.WithTimeout(p.ctx, p.opTimeout)
 	resp, err := p.cli.Get(ctx, keyPrefix, clientv3.WithPrefix())
 	cancel()
@@ -291,8 +293,8 @@ func (p *Component) establishSession() (clientv3.WatchChan, <-chan *clientv3.Lea
 
 	p.reconcileMembers(resp.Kvs)
 
-	// 从成员快照的下一个 revision 开始 watch，覆盖 Get 与 Watch 之间发生的变更，
-	// 避免这个窗口内注册/更新的节点在本会话中丢失。
+	// Start watching from the revision after the member snapshot so changes between Get and Watch
+	// are covered and nodes registered/updated in that window are not lost in this session.
 	return p.cli.Watch(
 		p.sessionCtx,
 		keyPrefix,
@@ -301,7 +303,7 @@ func (p *Component) establishSession() (clientv3.WatchChan, <-chan *clientv3.Lea
 	), keepAliveCh, nil
 }
 
-// closeSession 会话断开时：清除 lease 记录 → 取消 session
+// closeSession clears the lease record and cancels the session when it disconnects.
 func (p *Component) closeSession() {
 	p.leaseID.Store(0)
 	if p.sessionCancel != nil {
@@ -309,7 +311,7 @@ func (p *Component) closeSession() {
 	}
 }
 
-// grantLease 向 etcd 申请 lease，返回 leaseID 和 keepalive 心跳通道
+// grantLease grants a lease from etcd and returns the leaseID and keepalive heartbeat channel.
 func (p *Component) grantLease() (clientv3.LeaseID, <-chan *clientv3.LeaseKeepAliveResponse, error) {
 	ctx, cancel := context.WithTimeout(p.ctx, p.opTimeout)
 	resp, err := p.cli.Grant(ctx, p.ttl)
@@ -326,9 +328,9 @@ func (p *Component) grantLease() (clientv3.LeaseID, <-chan *clientv3.LeaseKeepAl
 	return resp.ID, keepAliveCh, nil
 }
 
-// registerSelf 在指定 lease 下写入当前成员信息。
-// leaseID 只在写入成功后发布：更新路径据此判断是否有活跃 session，
-// 避免使用一个尚未注册成功的 lease。
+// registerSelf writes the current member under the given lease.
+// leaseID is published only after a successful write: the update path uses it to detect an
+// active session and avoids using a lease that has not registered yet.
 func (p *Component) registerSelf(leaseID clientv3.LeaseID) error {
 	p.updateMu.Lock()
 	defer p.updateMu.Unlock()
@@ -346,7 +348,7 @@ func (p *Component) registerSelf(leaseID clientv3.LeaseID) error {
 	return nil
 }
 
-// cloneMember 深拷贝成员，序列化前使用，避免与更新路径共享可变状态
+// cloneMember deep-copies a member before serialization so it does not share mutable state with the update path.
 func cloneMember(member *cproto.Member) *cproto.Member {
 	clone := &cproto.Member{
 		NodeID:           member.NodeID,
@@ -362,7 +364,7 @@ func cloneMember(member *cproto.Member) *cproto.Member {
 	return clone
 }
 
-// putMember 将成员快照序列化后写入 etcd，绑定指定 lease
+// putMember serializes the member snapshot to etcd bound to the given lease.
 func (p *Component) putMember(member *cproto.Member, leaseID clientv3.LeaseID) error {
 	if member == nil {
 		return fmt.Errorf("member is nil")
@@ -380,8 +382,8 @@ func (p *Component) putMember(member *cproto.Member, leaseID clientv3.LeaseID) e
 	return err
 }
 
-// applyMember 将反序列化后的成员写入本地成员表，忽略 self。
-// 已存在则更新（用于 settings 变更场景），不存在则添加。
+// applyMember writes a deserialized member into the local member table, ignoring self.
+// It updates the entry if present (for settings changes) and adds it otherwise.
 func (p *Component) applyMember(member *cproto.Member) {
 	if member == nil || member.NodeID == "" {
 		return
@@ -396,7 +398,7 @@ func (p *Component) applyMember(member *cproto.Member) {
 	}
 }
 
-// addMember 将 watch 到的节点数据反序列化后加入本地成员表。
+// addMember deserializes watched node data and adds it to the local member table.
 func (p *Component) addMember(data []byte) {
 	member := &cproto.Member{}
 	if err := jsoniter.Unmarshal(data, member); err != nil {
@@ -406,8 +408,8 @@ func (p *Component) addMember(data []byte) {
 	p.applyMember(member)
 }
 
-// reconcileMembers 用 etcd 快照校准本地成员表：快照中的成员新增/更新，
-// 本地存在但快照中已不存在的非 self 成员移除（覆盖重连期间丢失的 DELETE 事件）。
+// reconcileMembers reconciles the local member table with the etcd snapshot: add/update snapshot
+// members and remove non-self local members missing from the snapshot (covering DELETE events lost during reconnect).
 func (p *Component) reconcileMembers(kvs []*mvccpb.KeyValue) {
 	snapshot := make(map[string]struct{}, len(kvs))
 	for _, kv := range kvs {
@@ -434,8 +436,8 @@ func (p *Component) reconcileMembers(kvs []*mvccpb.KeyValue) {
 	}
 }
 
-// removeMember 从 key 中提取 nodeID，移除本地成员缓存。
-// 本节点的 DELETE 事件由 RemoveMember 的 self 保护忽略。
+// removeMember extracts nodeID from the key and removes the local member cache entry.
+// DELETE events for this node are ignored by the self guard in RemoveMember.
 func (p *Component) removeMember(kv *mvccpb.KeyValue) {
 	key := string(kv.Key)
 	nodeID := strings.ReplaceAll(key, keyPrefix, "")
@@ -446,8 +448,8 @@ func (p *Component) removeMember(kv *mvccpb.KeyValue) {
 	p.RemoveMember(nodeID)
 }
 
-// RemoveMember 忽略本节点：进程存活期间 self 始终保留在本地成员表中，
-// 会话重连后 registerSelf 会重新写入。
+// RemoveMember ignores the local node: self always stays in the local member table while the
+// process is alive; registerSelf rewrites it after the session reconnects.
 func (p *Component) RemoveMember(nodeID string) {
 	if app := p.App(); app != nil && nodeID == app.NodeID() {
 		return
@@ -455,7 +457,7 @@ func (p *Component) RemoveMember(nodeID string) {
 	p.ComponentDefault.RemoveMember(nodeID)
 }
 
-// loadConfig 从 profile 配置中加载 etcd 连接参数
+// loadConfig loads etcd connection settings from the profile config.
 func (p *Component) loadConfig(config cfacade.ProfileJSON) {
 	p.config = clientv3.Config{
 		Logger: clog.DefaultLogger.Desugar(),
@@ -472,7 +474,7 @@ func (p *Component) loadConfig(config cfacade.ProfileJSON) {
 	p.retryWait = time.Duration(config.GetInt64("retry_wait", defaultRetryWait)) * time.Second
 }
 
-// getEndPoints 解析逗号分隔的 etcd 端点列表
+// getEndPoints parses the comma-separated etcd endpoint list.
 func getEndPoints(config jsoniter.Any) []string {
 	str := strings.TrimSpace(config.Get("end_points").ToString())
 	if str == "" {

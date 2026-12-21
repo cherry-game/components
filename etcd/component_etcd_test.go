@@ -2,24 +2,23 @@ package cherryETCD
 
 import (
 	"fmt"
-	"testing"
-
 	cfacade "github.com/cherry-game/cherry/facade"
 	cproto "github.com/cherry-game/cherry/net/proto"
 	jsoniter "github.com/json-iterator/go"
 	"go.etcd.io/etcd/api/v3/mvccpb"
+	"testing"
 )
 
-// etcdTestApp 只提供 UpdateSetting 路径用到的 NodeID。
+// etcdTestApp only provides the NodeID used by the UpdateSetting path.
 type etcdTestApp struct {
 	cfacade.IApplication
 }
 
 func (etcdTestApp) NodeID() string { return "node-1" }
 
-// TestUpdateSettingWithoutLease 验证无活跃 lease 时只更新本地成员，
-// 不写 etcd（否则会创建不带 lease、永不自动过期的 key），
-// 并且 self 以本地成员表为唯一来源。
+// TestUpdateSettingWithoutLease verifies that without an active lease only the local member is
+// updated and etcd is not written (which would create a key without a lease that never expires),
+// and that self comes solely from the local member table.
 func TestUpdateSettingWithoutLease(t *testing.T) {
 	p := &Component{}
 	p.Set(etcdTestApp{})
@@ -43,15 +42,15 @@ func TestUpdateSettingWithoutLease(t *testing.T) {
 		t.Fatalf("member table not updated, settings = %v", stored.Settings)
 	}
 
-	// self 不能被移除，否则重连时无法重新注册。
+	// self must not be removed, otherwise it cannot re-register on reconnect.
 	p.RemoveMember("node-1")
 	if _, ok := p.GetProtoMember("node-1"); !ok {
 		t.Fatal("self member must not be removed")
 	}
 }
 
-// TestUpdateSettingNotifiesLocalListener 验证本地 UpdateSetting/UpdateSettings
-// 会触发自身 OnUpdateMember 监听器（此前 ReplaceMember 不通知且 self PUT 被忽略）。
+// TestUpdateSettingNotifiesLocalListener verifies that local UpdateSetting/UpdateSettings trigger
+// the local OnUpdateMember listeners (previously ReplaceMember did not notify and self PUT was ignored).
 func TestUpdateSettingNotifiesLocalListener(t *testing.T) {
 	p := &Component{}
 	p.Set(etcdTestApp{})
@@ -83,8 +82,8 @@ func TestUpdateSettingNotifiesLocalListener(t *testing.T) {
 	}
 }
 
-// TestReconcileMembersRemovesStale 验证用 etcd 快照校准本地成员表时会移除
-// 快照中已不存在的非 self 成员，并更新/新增快照中的成员。
+// TestReconcileMembersRemovesStale verifies that reconciling the local member table with the etcd
+// snapshot removes non-self members missing from the snapshot and updates/adds snapshot members.
 func TestReconcileMembersRemovesStale(t *testing.T) {
 	p := &Component{}
 	p.Set(etcdTestApp{})

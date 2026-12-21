@@ -5,7 +5,7 @@
 ## Install
 
 ### Prerequisites
-- GO >= 1.17
+- GO >= 1.26
 
 ### Using go get
 ```

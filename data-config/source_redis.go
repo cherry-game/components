@@ -38,7 +38,7 @@ func (r *SourceRedis) Name() string {
 }
 
 func (r *SourceRedis) Init(_ IDataConfig) {
-	// Read data_config->file node
+	// Read data_config->redis node
 	dataConfig := cprofile.GetConfig("data_config").GetConfig(r.Name())
 	if dataConfig.Unmarshal(&r.redisConfig) != nil {
 		clog.Warnf("[data_config]->[%s] node in `%s` file not found.", r.Name(), cprofile.Name())
