@@ -3,7 +3,7 @@ module github.com/cherry-game/components/cron
 go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.8.0
+	github.com/cherry-game/cherry v1.8.1
 	github.com/robfig/cron/v3 v3.0.1
 )
 
@@ -15,5 +15,6 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
 	go.uber.org/zap v1.27.0 // indirect
-	google.golang.org/protobuf v1.33.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 )

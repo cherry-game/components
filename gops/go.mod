@@ -3,7 +3,7 @@ module github.com/cherry-game/components/gops
 go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.8.0
+	github.com/cherry-game/cherry v1.8.1
 	github.com/google/gops v0.3.28
 )
 
@@ -15,6 +15,7 @@ require (
 	github.com/pkg/errors v0.9.1 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
 	go.uber.org/zap v1.27.0 // indirect
-	golang.org/x/sys v0.38.0 // indirect
-	google.golang.org/protobuf v1.33.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	golang.org/x/sys v0.48.0 // indirect
+	google.golang.org/protobuf v1.36.12 // indirect
 )
