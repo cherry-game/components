@@ -3,7 +3,7 @@ module github.com/cherry-game/components/cron
 go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.8.1
+	github.com/cherry-game/cherry v1.8.2
 	github.com/robfig/cron/v3 v3.0.1
 )
 
