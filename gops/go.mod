@@ -3,7 +3,7 @@ module github.com/cherry-game/components/gops
 go 1.26.0
 
 require (
-	github.com/cherry-game/cherry v1.8.1
+	github.com/cherry-game/cherry v1.8.2
 	github.com/google/gops v0.3.28
 )
 
